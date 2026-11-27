@@ -1,0 +1,58 @@
+name: Sync AI miracles to the community
+
+on:
+  schedule:
+    - cron: "47 */2 * * *"
+  workflow_dispatch:
+
+permissions:
+  contents: write
+
+concurrency:
+  group: ai-miracles-community-main
+  cancel-in-progress: false
+
+jobs:
+  sync:
+    if: github.ref == 'refs/heads/main'
+    runs-on: ubuntu-24.04
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
+        with:
+          ref: main
+      - name: Synchronize checked event data
+        id: sync
+        run: |
+          upstream="$(curl --fail --silent --show-error --retry 2 --max-time 15 'https://api.github.com/repos/tzhu40816-ai/ai-miriacles/commits?sha=main&path=data%2Fevents.json&per_page=1' | jq -er '.[0].sha | select(test("^[a-f0-9]{40}$"))')"
+          current="$(jq -er '.revision' public/data/ai-miracles/source.json)"
+          node scripts/sync-ai-miracles.mjs --ref "$upstream" > "$RUNNER_TEMP/ai-miracles-sync.json"
+          if [[ "$(jq -r .dataChanged "$RUNNER_TEMP/ai-miracles-sync.json")" == true ]]; then
+            node scripts/sync-ai-miracles.mjs --write --ref "$upstream"
+            git diff --check
+            git config user.name 'github-actions[bot]'
+            git config user.email '41898282+github-actions[bot]@users.noreply.github.com'
+            git add -- docs/ai-miracles.md src/features/aiMiracles/catalog.ts public/data/ai-miracles/events.json public/data/ai-miracles/source.json public/data/ai-miracles/LICENSE.txt
+            git commit -m 'data: synchronize AI miracles research catalog'
+            git push origin HEAD:refs/heads/main
+            current="$upstream"
+          fi
+          echo "revision=$current" >> "$GITHUB_OUTPUT"
+      - name: Confirm public deployment
+        env:
+          REVISION: ${{ steps.sync.outputs.revision }}
+        run: |
+          site='https://jwcommunity.space/data/ai-miracles'
+          for attempt in {1..25}; do
+            cache_key="${GITHUB_RUN_ID}-${attempt}"
+            if curl --silent --fail --max-time 12 "$site/source.json?verify=$cache_key" > "$RUNNER_TEMP/ai-miracles-live.json" &&
+               [[ "$(jq -r '.revision' "$RUNNER_TEMP/ai-miracles-live.json")" == "$REVISION" ]] &&
+               curl --silent --fail --max-time 15 "$site/events.json?verify=$cache_key" > "$RUNNER_TEMP/ai-miracles-live-events.json" &&
+               cmp -s public/data/ai-miracles/events.json "$RUNNER_TEMP/ai-miracles-live-events.json"; then
+              printf 'Verified the public catalog at revision `%s`.\n' "$REVISION" >> "$GITHUB_STEP_SUMMARY"
+              exit 0
+            fi
+            sleep 20
+          done
+          echo "Production did not serve the expected catalog revision $REVISION"
+          exit 1
