@@ -40,7 +40,7 @@ node scripts/trigger-question-semantics.mjs --batch=question_planet_v2_20261127 
 node scripts/trigger-question-semantics.mjs --batch=question_planet_v2_20261127
 ```
 
-逐题调用线上 `question-semantics` 函数（默认每题间隔 0.8 秒），由函数用线上配置的向量模型生成向量和语义边。问题文本会发送给该向量服务。星图的语义连线依赖这一步；不做的话，星图会退回前端相似度。
+逐题调用线上 `question-semantics` 函数（默认每题间隔 0.8 秒），由函数用线上配置的向量模型生成向量和语义边。问题文本会发送给该向量服务。语义边目前只在后台 AdminQA 的“相关问题”里用到；`/qa` 星图加载时 `includeEdges: false`，连线一直由前端相似度计算，不依赖这一步。匹配函数需先执行补丁 `202611290001_question_planet_v2_match_listed.sql`，只在前台题里找相似题。
 
 ## 四、上线后检查
 
