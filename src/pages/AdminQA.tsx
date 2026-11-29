@@ -36,6 +36,7 @@ const AdminQA: React.FC = () => {
   const [questions, setQuestions] = useState<Question[]>([]);
   const [filterStatus, setFilterStatus] = useState<QuestionStatus | 'all'>('pending');
   const [filterTopic, setFilterTopic] = useState<string>('all');
+  const [listedOnly, setListedOnly] = useState(true);
   const [sortMode, setSortMode] = useState<AdminSort>('high_unanswered');
   
   // 编辑状态
@@ -59,7 +60,7 @@ const AdminQA: React.FC = () => {
     if (isAdmin) {
       loadQuestions();
     }
-  }, [isAdmin, filterStatus]);
+  }, [isAdmin, filterStatus, listedOnly]);
 
   const checkAdminAccess = async () => {
     if (!user) {
@@ -78,7 +79,7 @@ const AdminQA: React.FC = () => {
 
   const loadQuestions = async () => {
     try {
-      const data = await getAllQuestions(filterStatus === 'all' ? undefined : filterStatus);
+      const data = await getAllQuestions(filterStatus === 'all' ? undefined : filterStatus, { listedOnly });
       setQuestions(data);
     } catch (error) {
       console.error('加载问题失败:', error);
@@ -356,6 +357,15 @@ const AdminQA: React.FC = () => {
             <option value="same">同问最多</option>
             <option value="source">来源最多</option>
             <option value="latest">最新提交</option>
+          </select>
+          <select
+            value={listedOnly ? 'listed' : 'all'}
+            onChange={(event) => setListedOnly(event.target.value === 'listed')}
+            className="px-3 py-1 rounded-full text-sm bg-white text-gray-600 border border-gray-200"
+            aria-label="题目范围"
+          >
+            <option value="listed">前台题</option>
+            <option value="all">含已隐藏的旧题</option>
           </select>
         </div>
 

@@ -157,6 +157,14 @@ export interface Database {
           is_featured: boolean;
           answered_at: string | null;
           community_answer_count: number; // 群友回答数量
+          planet_qid: string | null; // 问题星球 v2 精选题编号
+          aliases: string[];
+          aliases_text: string | null;
+          evidence_count: number | null; // 去重后的独立提问人数（来源证据）
+          planet_review_status: string | null;
+          canonical_question_id: string | null; // 旧题已合并到的精选题
+          related_question_id: string | null;
+          is_listed: boolean; // false = 不出现在列表/星图/统计
           created_at: string;
           updated_at: string;
         };
@@ -188,6 +196,14 @@ export interface Database {
           is_featured?: boolean;
           answered_at?: string | null;
           community_answer_count?: number;
+          planet_qid?: string | null;
+          aliases?: string[];
+          aliases_text?: string | null;
+          evidence_count?: number | null;
+          planet_review_status?: string | null;
+          canonical_question_id?: string | null;
+          related_question_id?: string | null;
+          is_listed?: boolean;
           created_at?: string;
           updated_at?: string;
         };
@@ -219,6 +235,14 @@ export interface Database {
           is_featured?: boolean;
           answered_at?: string | null;
           community_answer_count?: number;
+          planet_qid?: string | null;
+          aliases?: string[];
+          aliases_text?: string | null;
+          evidence_count?: number | null;
+          planet_review_status?: string | null;
+          canonical_question_id?: string | null;
+          related_question_id?: string | null;
+          is_listed?: boolean;
           created_at?: string;
           updated_at?: string;
         };

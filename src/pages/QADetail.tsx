@@ -7,13 +7,14 @@ import React, { useState, useEffect } from 'react';
 
 import { useParams, Link, useNavigate } from 'react-router-dom';
 import { ArrowLeft, Calendar, CheckCircle, Eye, Tag, Share2, Star, User, Send, Users, Trash2, Sparkles, Zap } from 'lucide-react';
-import { getQuestionById, getCommunityAnswers, submitCommunityAnswer, deleteCommunityAnswer, markSameQuestion, normalizeQuestionTopic } from '../services/questionService';
+import { getQuestionById, getQuestionSummary, getCommunityAnswers, submitCommunityAnswer, deleteCommunityAnswer, markSameQuestion, normalizeQuestionTopic } from '../services/questionService';
+import { formatQuestionPlatforms, resolveQuestionLink, type QuestionLinkKind } from '../services/questionPlanet';
 import { useAuth } from '../contexts/AuthContext';
 import type { Database } from '../lib/database.types';
 
 type Question = Database['public']['Tables']['questions']['Row'];
 type CommunityAnswer = Database['public']['Tables']['community_answers']['Row'];
-const platformLabels: Record<string, string> = { dm: '私信', group_message: '群聊', manual: '社区提问' };
+type LinkedQuestion = { kind: QuestionLinkKind; id: string; content: string };
 
 const QADetail: React.FC = () => {
   const { id } = useParams<{ id: string }>();
@@ -25,7 +26,8 @@ const QADetail: React.FC = () => {
   const [loading, setLoading] = useState(true);
   const [copied, setCopied] = useState(false);
   const [sameFeedback, setSameFeedback] = useState<string | null>(null);
-  
+  const [linkedQuestion, setLinkedQuestion] = useState<LinkedQuestion | null>(null);
+
   // 回答表单
   const [answerContent, setAnswerContent] = useState('');
   const [submitting, setSubmitting] = useState(false);
@@ -45,6 +47,16 @@ const QADetail: React.FC = () => {
       ]);
       setQuestion(questionData);
       setCommunityAnswers(answersData);
+      setLinkedQuestion(null);
+      const link = questionData ? resolveQuestionLink(questionData) : null;
+      if (link) {
+        // 旧题已并入精选题：保留原页面内容，只加一条指向新题的提示
+        getQuestionSummary(link.targetId)
+          .then((target) => {
+            if (target) setLinkedQuestion({ kind: link.kind, id: target.id, content: target.content });
+          })
+          .catch((error) => console.warn('读取关联问题失败:', error));
+      }
     } catch (error) {
       console.error('加载问答失败:', error);
     } finally {
@@ -224,6 +236,17 @@ const QADetail: React.FC = () => {
       </div>
 
       <div className="max-w-3xl mx-auto px-0 py-5 sm:px-4 sm:py-8">
+        {linkedQuestion && (
+          <div
+            role="note"
+            className="mb-4 rounded-2xl border border-amber-200 bg-amber-50 px-4 py-3 text-sm text-amber-900"
+          >
+            <span>{linkedQuestion.kind === 'merged' ? '这个问题已合并到精选问题：' : '相关的精选问题：'}</span>
+            <Link to={`/qa/${linkedQuestion.id}`} className="font-medium underline underline-offset-2">
+              {linkedQuestion.content}
+            </Link>
+          </div>
+        )}
         <article className="bg-white rounded-2xl shadow-lg overflow-hidden">
           {/* 问题区 */}
           <div className="qa-question-heading p-5 md:p-8">
@@ -275,7 +298,7 @@ const QADetail: React.FC = () => {
                 <Zap className="w-4 h-4" />
                 {question.source_count || 1} 次来源
               </span>
-              {question.source_platforms?.length ? <span>来自 {question.source_platforms.slice(0, 6).map((platform) => platformLabels[platform] || platform).join(' / ')}</span> : null}
+              {question.source_platforms?.length ? <span>来自 {formatQuestionPlatforms(question.source_platforms)}</span> : null}
               </div>
             </details>
             <div className="mt-5 grid grid-cols-2 gap-3 sm:flex sm:flex-wrap">

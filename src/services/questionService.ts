@@ -5,6 +5,7 @@
 
 import { supabase } from "../lib/supabase";
 import type { Database, QuestionStatus } from "../lib/database.types";
+import { buildQuestionSearchFilter } from "./questionPlanet";
 
 type Question = Database["public"]["Tables"]["questions"]["Row"];
 type QuestionUpdate = Database["public"]["Tables"]["questions"]["Update"];
@@ -96,9 +97,6 @@ const getAnonKey = (): string => {
 	return key;
 };
 
-const sanitizeSearch = (value: string): string =>
-	value.replace(/[%,]/g, " ").replace(/\s+/g, " ").trim();
-
 const chunksOf = <T,>(items: T[], size: number): T[][] => {
 	const chunks: T[][] = [];
 	for (let index = 0; index < items.length; index += size) {
@@ -175,6 +173,7 @@ export const getPublishedQuestions = async (options?: {
 		.from("questions")
 		.select("*", { count: "exact" })
 		.neq("status", "ignored") // 排除被忽略的，显示 pending 和 published
+		.eq("is_listed", true) // 问题星球 v2：旧导入题不再出现在列表
 		.limit(options?.limit || 20);
 
 	if (options?.featuredOnly) {
@@ -195,11 +194,9 @@ export const getPublishedQuestions = async (options?: {
 	}
 
 	if (options?.searchQuery) {
-		const term = sanitizeSearch(options.searchQuery);
-		if (term) {
-			query = query.or(
-				`content.ilike.%${term}%,answer.ilike.%${term}%,topic.ilike.%${term}%,need_type.ilike.%${term}%`,
-			);
+		const filter = buildQuestionSearchFilter(options.searchQuery);
+		if (filter) {
+			query = query.or(filter);
 		}
 	}
 
@@ -257,9 +254,10 @@ export const getQuestionStars = async (options?: {
 		let query = supabase
 			.from("questions")
 			.select(
-				"id,content,answer,status,tags,topic,source_count,source_platforms,source_channels,same_question_count,is_featured,view_count,created_at,answered_at,asker_id,asker_nickname,is_anonymous,need_type,audience_value,community_answer_count,updated_at,imported_key,origin_batch,is_imported",
+				"id,content,answer,status,tags,topic,source_count,source_platforms,source_channels,same_question_count,is_featured,view_count,created_at,answered_at,asker_id,asker_nickname,is_anonymous,need_type,audience_value,community_answer_count,updated_at,imported_key,origin_batch,is_imported,planet_qid,evidence_count,aliases",
 			)
 			.neq("status", "ignored")
+			.eq("is_listed", true)
 			.order("same_question_count", { ascending: false })
 			.order("source_count", { ascending: false })
 			.order("created_at", { ascending: false })
@@ -273,11 +271,9 @@ export const getQuestionStars = async (options?: {
 			query = query.contains("tags", [options.tag]);
 		}
 		if (options?.searchQuery) {
-			const term = sanitizeSearch(options.searchQuery);
-			if (term) {
-				query = query.or(
-					`content.ilike.%${term}%,answer.ilike.%${term}%,topic.ilike.%${term}%,need_type.ilike.%${term}%`,
-				);
+			const filter = buildQuestionSearchFilter(options.searchQuery);
+			if (filter) {
+				query = query.or(filter);
 			}
 		}
 
@@ -337,7 +333,9 @@ export const getQuestionStats = async (): Promise<QuestionStats> => {
 				count: "exact",
 				head: true,
 			}),
-		).neq("status", "ignored");
+		)
+			.neq("status", "ignored")
+			.eq("is_listed", true);
 		if (error) throw error;
 		return count || 0;
 	};
@@ -358,6 +356,7 @@ export const getQuestionStats = async (): Promise<QuestionStats> => {
 				.from("questions")
 				.select("same_question_count,source_platforms")
 				.neq("status", "ignored")
+				.eq("is_listed", true)
 				.order("same_question_count", { ascending: false })
 				.limit(1000),
 		]);
@@ -392,6 +391,7 @@ export const getQuestionStatsLegacy = async (): Promise<QuestionStats> => {
 			{ count: "exact" },
 		)
 		.neq("status", "ignored")
+		.eq("is_listed", true)
 		.limit(10000);
 
 	if (error) throw error;
@@ -476,6 +476,22 @@ export const getQuestionById = async (id: string): Promise<Question | null> => {
 };
 
 /**
+ * 读取一道题的编号和正文（旧题详情页的“已合并到 / 相关问题”提示用）
+ */
+export const getQuestionSummary = async (
+	id: string,
+): Promise<Pick<Question, "id" | "content" | "planet_qid"> | null> => {
+	const { data, error } = await supabase
+		.from("questions")
+		.select("id,content,planet_qid")
+		.eq("id", id)
+		.maybeSingle();
+
+	if (error) throw error;
+	return data;
+};
+
+/**
  * 获取用户自己提的问题
  */
 export const getMyQuestions = async (userId: string): Promise<Question[]> => {
@@ -496,7 +512,8 @@ export const getAllTags = async (): Promise<string[]> => {
 	const { data, error } = await supabase
 		.from("questions")
 		.select("tags")
-		.neq("status", "ignored");
+		.neq("status", "ignored")
+		.eq("is_listed", true);
 
   if (error) throw error;
 
@@ -538,6 +555,7 @@ export const getPendingQuestions = async (): Promise<Question[]> => {
  */
 export const getAllQuestions = async (
   status?: QuestionStatus,
+  options?: { listedOnly?: boolean },
 ): Promise<Question[]> => {
   let query = supabase
     .from("questions")
@@ -546,6 +564,10 @@ export const getAllQuestions = async (
 
   if (status) {
     query = query.eq("status", status);
+  }
+
+  if (options?.listedOnly) {
+    query = query.eq("is_listed", true);
   }
 
   const { data, error } = await query;
