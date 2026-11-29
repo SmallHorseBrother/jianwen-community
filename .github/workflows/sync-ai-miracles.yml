@@ -2,7 +2,8 @@ name: Sync AI miracles to the community
 
 on:
   schedule:
-    - cron: "47 */2 * * *"
+    # Poll independently of the research start time, which can be delayed.
+    - cron: "7,27,47 * * * *"
   workflow_dispatch:
 
 permissions:
@@ -39,6 +40,10 @@ jobs:
             exit 1
           fi
           current="$(jq -er '.revision' public/data/ai-miracles/source.json)"
+          if [[ "$upstream" == "$current" ]]; then
+            echo "revision=$current" >> "$GITHUB_OUTPUT"
+            exit 0
+          fi
           node scripts/sync-ai-miracles.mjs --ref "$upstream" > "$RUNNER_TEMP/ai-miracles-sync.json"
           if [[ "$(jq -r .dataChanged "$RUNNER_TEMP/ai-miracles-sync.json")" == true ]]; then
             node scripts/sync-ai-miracles.mjs --write --ref "$upstream"
