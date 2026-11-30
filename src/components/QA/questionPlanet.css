@@ -1,0 +1,71 @@
+/* 问题星球：星图星区、主题筛选、列表和详情页（沿用 redesign.css 的纸色/墨色/橙色变量） */
+
+/* ---------- 主题筛选 ---------- */
+.planet-page .planet-search-row{grid-template-columns:1fr}
+.planet-topics{display:flex;flex-wrap:wrap;gap:10px;margin:-8px 0 22px}
+.planet-topics button{display:inline-flex;align-items:center;gap:8px;min-height:44px;padding:8px 16px;border:1px solid var(--line);border-radius:999px;background:#fffdf8;color:var(--ink);font-size:17px;font-weight:600;white-space:nowrap;transition:background 160ms,border-color 160ms}
+.planet-topics button span{font-size:15px;font-weight:500;color:var(--muted)}
+.planet-topics button:hover{border-color:#c5c0b4}
+.planet-topics button[aria-pressed=true]{background:var(--ink);border-color:var(--ink);color:var(--paper)}
+.planet-topics button[aria-pressed=true] span{color:#c9c5bb}
+
+/* ---------- 星图 ---------- */
+.planet-page .planet-background{opacity:.09}
+.planet-topic-labels{position:absolute;inset:0;pointer-events:none;z-index:2;overflow:hidden}
+.planet-topic-label{position:absolute;left:0;top:0;display:inline-flex;align-items:baseline;gap:6px;padding:5px 11px;border:1px solid rgba(244,241,232,.16);border-radius:999px;background:rgba(10,15,20,.55);color:rgba(244,241,232,.86);font-size:15px;font-weight:600;letter-spacing:.5px;white-space:nowrap;pointer-events:auto;backdrop-filter:blur(2px);transition:opacity 200ms,visibility 200ms,border-color 160ms,color 160ms;will-change:transform}
+.planet-topic-label span{font-size:13px;font-weight:500;color:#a2acb6}
+.planet-topic-label:hover{border-color:var(--orange);color:#fff}
+.planet-workspace[data-selected-question] .planet-topic-labels{opacity:.4}
+.planet-preview-alias{margin-top:12px;color:#a2acb6;font-size:16px;line-height:1.6;display:-webkit-box;-webkit-box-orient:vertical;-webkit-line-clamp:2;overflow:hidden}
+
+/* ---------- 列表 ---------- */
+.planet-list-row p.planet-list-meta{display:flex;flex-wrap:wrap;align-items:center;gap:6px 10px}
+.planet-list-meta b{font-weight:600;color:#b33d21}
+
+/* ---------- 详情页 ---------- */
+.qa-reading-bar{position:sticky;top:0;z-index:10;background:var(--paper);border-bottom:1px solid var(--line)}
+.qa-article{background:#fffdf8;border:1px solid var(--line);border-radius:12px;overflow:hidden}
+.qa-link-note{margin-bottom:16px;padding:14px 18px;border:1px solid #f1c7b6;border-radius:10px;background:#fff1ea;color:#8f3a20;font-size:17px;line-height:1.7}
+.qa-link-note a{font-weight:600;text-decoration:underline;text-underline-offset:3px}
+.qa-chip{display:inline-flex;align-items:center;gap:6px;min-height:32px;padding:4px 12px;border:1px solid var(--line);border-radius:999px;background:var(--paper);color:var(--ink);font-size:15px;font-weight:600}
+.qa-chip.is-waiting{color:#8f3a20;border-color:#f1c7b6;background:#fff1ea}
+.qa-chip.is-lit{color:#fff;border-color:var(--ink);background:var(--ink)}
+.qa-asked-line{display:flex;flex-wrap:wrap;align-items:baseline;gap:6px 14px;margin-top:14px;color:var(--muted);font-size:17px}
+.qa-asked-line strong{color:#b33d21;font-size:19px;font-weight:700}
+.qa-feedback{margin-top:12px;color:#8f3a20;font-size:16px}
+.qa-author-avatar{width:40px;height:40px;border-radius:999px;display:flex;align-items:center;justify-content:center;background:var(--ink);color:var(--paper);font-weight:700}
+.qa-waiting-note{padding:18px 20px;border-radius:10px;background:var(--paper);border:1px dashed #c5c0b4}
+.qa-waiting-note p{color:var(--muted);font-size:17px;line-height:1.8}
+.qa-soft-panel{background:var(--paper);border-radius:10px}
+.qa-section{padding:24px 32px;border-bottom:1px solid var(--line)}
+.qa-section h2,.qa-related h2{font-size:21px;font-weight:700;color:var(--ink);margin-bottom:14px}
+.qa-alias-list{display:grid;gap:10px}
+.qa-alias-list li{position:relative;padding-left:20px;color:#44453f;font-size:17px;line-height:1.7}
+.qa-alias-list li::before{content:"";position:absolute;left:4px;top:.78em;width:6px;height:6px;border-radius:999px;background:var(--orange)}
+.qa-tag{display:inline-flex;align-items:center;min-height:36px;padding:4px 13px;border-radius:999px;background:var(--paper);border:1px solid var(--line);color:#8f3a20;font-size:16px;transition:border-color 160ms}
+.qa-tag:hover{border-color:var(--orange)}
+.qa-related{margin-top:24px;padding:24px 32px;background:#fffdf8;border:1px solid var(--line);border-radius:12px}
+.qa-related ul{display:grid}
+.qa-related li+li{border-top:1px solid var(--line)}
+.qa-related a{display:grid;gap:4px;padding:14px 0;min-height:44px}
+.qa-related a span{font-size:18px;font-weight:600;line-height:1.6;color:var(--ink)}
+.qa-related a small{font-size:15px;color:var(--muted)}
+.qa-related a:hover span{color:#b42e0d}
+
+@media(max-width:700px){
+	.planet-topics{flex-wrap:nowrap;overflow-x:auto;margin:-10px -16px 18px;padding:0 16px 4px;scrollbar-width:none}
+	.planet-topics::-webkit-scrollbar{display:none}
+	.planet-topics button{min-height:40px;padding:6px 13px;font-size:16px}
+	/* 手机上标签只做标注：拖动要能落到星图上，筛选用上面的主题按钮 */
+	.planet-topic-label{font-size:13px;padding:4px 9px;pointer-events:none}
+	.planet-topic-label span{font-size:12px}
+	.qa-section,.qa-related{padding:20px}
+	.qa-related{border-radius:0;border-left:0;border-right:0}
+	.qa-article{border-radius:0;border-left:0;border-right:0}
+}
+@media(prefers-reduced-motion:reduce){.planet-topic-label{transition:none}}
+@media(max-width:700px){
+	.planet-page .planet-list-row{flex-wrap:wrap;gap:12px 15px}
+	.planet-page .planet-list-row>div{flex-basis:100%}
+	.planet-page .planet-list-row button{width:auto;white-space:nowrap;min-height:40px;padding:6px 14px}
+}

@@ -3,12 +3,13 @@
  * 支持马健文回答 + 群友帮答
  */
 
-import React, { useState, useEffect } from 'react';
+import React, { useState, useEffect, useRef } from 'react';
 
 import { useParams, Link, useNavigate } from 'react-router-dom';
 import { ArrowLeft, Calendar, CheckCircle, Eye, Tag, Share2, Star, User, Send, Users, Trash2, Sparkles, Zap } from 'lucide-react';
-import { getQuestionById, getQuestionSummary, getCommunityAnswers, submitCommunityAnswer, deleteCommunityAnswer, markSameQuestion, normalizeQuestionTopic } from '../services/questionService';
-import { formatQuestionPlatforms, resolveQuestionLink, type QuestionLinkKind } from '../services/questionPlanet';
+import { getQuestionById, getQuestionSummary, getRelatedListedQuestions, getCommunityAnswers, submitCommunityAnswer, deleteCommunityAnswer, markSameQuestion, normalizeQuestionTopic, type RelatedQuestionSummary } from '../services/questionService';
+import { askedCount, formatQuestionPlatforms, resolveQuestionLink, type QuestionLinkKind } from '../services/questionPlanet';
+import '../components/QA/questionPlanet.css';
 import { useAuth } from '../contexts/AuthContext';
 import type { Database } from '../lib/database.types';
 
@@ -27,12 +28,17 @@ const QADetail: React.FC = () => {
   const [copied, setCopied] = useState(false);
   const [sameFeedback, setSameFeedback] = useState<string | null>(null);
   const [linkedQuestion, setLinkedQuestion] = useState<LinkedQuestion | null>(null);
+  const [relatedQuestions, setRelatedQuestions] = useState<RelatedQuestionSummary[]>([]);
+
+  // 快速切换问题时，只接受当前这道题的请求结果
+  const activeIdRef = useRef<string | undefined>(id);
 
   // 回答表单
   const [answerContent, setAnswerContent] = useState('');
   const [submitting, setSubmitting] = useState(false);
 
   useEffect(() => {
+    activeIdRef.current = id;
     if (id) {
       loadData(id);
     }
@@ -45,22 +51,31 @@ const QADetail: React.FC = () => {
         getQuestionById(questionId),
         getCommunityAnswers(questionId)
       ]);
+      if (activeIdRef.current !== questionId) return;
       setQuestion(questionData);
       setCommunityAnswers(answersData);
       setLinkedQuestion(null);
+      setRelatedQuestions([]);
+      if (questionData?.is_listed) {
+        getRelatedListedQuestions(questionData.id)
+          .then((items) => {
+            if (activeIdRef.current === questionId) setRelatedQuestions(items);
+          })
+          .catch((error) => console.warn('读取相关问题失败:', error));
+      }
       const link = questionData ? resolveQuestionLink(questionData) : null;
       if (link) {
         // 旧题已并入精选题：保留原页面内容，只加一条指向新题的提示
         getQuestionSummary(link.targetId)
           .then((target) => {
-            if (target) setLinkedQuestion({ kind: link.kind, id: target.id, content: target.content });
+            if (target && activeIdRef.current === questionId) setLinkedQuestion({ kind: link.kind, id: target.id, content: target.content });
           })
           .catch((error) => console.warn('读取关联问题失败:', error));
       }
     } catch (error) {
       console.error('加载问答失败:', error);
     } finally {
-      setLoading(false);
+      if (activeIdRef.current === questionId) setLoading(false);
     }
   };
 
@@ -68,7 +83,7 @@ const QADetail: React.FC = () => {
     const url = window.location.href;
     // 生成分享文案：品牌 + 问题标题 + 状态 + 链接
     const shareText = question 
-      ? `【健文问题星球】\n「${question.content.length > 58 ? question.content.substring(0, 58) + '...' : question.content}」\n\n${question.answer ? '✅ 已点亮，马健文已回答' : '⏳ 等待点亮'} · ${question.same_question_count || 0}人同问\n👉 ${url}`
+      ? `【健文问题星球】\n「${question.content.length > 58 ? question.content.substring(0, 58) + '...' : question.content}」\n\n${question.answer ? '✅ 已点亮，马健文已回答' : '⏳ 等待点亮'} · ${askedCount(question)}人问过\n👉 ${url}`
       : url;
     
     try {
@@ -188,10 +203,10 @@ const QADetail: React.FC = () => {
 
   if (loading) {
     return (
-      <div className="min-h-screen bg-gray-50 flex items-center justify-center">
-        <div className="text-center">
-          <div className="animate-spin w-8 h-8 border-2 border-blue-600 border-t-transparent rounded-full mx-auto"></div>
-          <p className="text-gray-500 mt-3">加载中...</p>
+      <div className="min-h-screen flex items-center justify-center">
+        <div className="text-center" role="status">
+          <div className="animate-spin w-8 h-8 border-2 border-[#ff603d] border-t-transparent rounded-full mx-auto"></div>
+          <p className="text-[#696a63] mt-3">加载中...</p>
         </div>
       </div>
     );
@@ -199,11 +214,11 @@ const QADetail: React.FC = () => {
 
   if (!question) {
     return (
-      <div className="min-h-screen bg-gray-50 flex items-center justify-center">
+      <div className="min-h-screen flex items-center justify-center">
         <div className="text-center">
-          <p className="text-gray-500 text-lg mb-4">问答不存在或已被删除</p>
-          <Link to="/qa" className="text-blue-600 hover:text-blue-700 font-medium">
-            返回首页
+          <p className="text-[#696a63] text-lg mb-4">问答不存在或已被删除</p>
+          <Link to="/qa" className="jw-action">
+            返回问题星球
           </Link>
         </div>
       </div>
@@ -212,11 +227,13 @@ const QADetail: React.FC = () => {
 
   const topic = normalizeQuestionTopic(question.topic);
   const isAnswered = Boolean(question.answer);
+  const platformText = formatQuestionPlatforms(question.source_platforms);
+  const aliases = (question.aliases || []).filter((alias) => alias && alias !== question.content).slice(0, 6);
 
   return (
     <div className="qa-reading min-h-screen pb-12">
       {/* 顶部导航 */}
-      <div className="bg-white border-b border-gray-200 sticky top-0 z-10">
+      <div className="qa-reading-bar">
         <div className="max-w-3xl mx-auto px-4 py-3 flex items-center justify-between">
           <button
             onClick={() => navigate(-1)}
@@ -227,7 +244,7 @@ const QADetail: React.FC = () => {
           </button>
           <button
             onClick={handleShare}
-            className="flex items-center gap-2 text-gray-600 hover:text-blue-600 transition"
+            className="flex items-center gap-2 text-gray-600 hover:text-[#b33d21] transition"
           >
             <Share2 className="w-5 h-5" />
             <span>{copied ? '已复制!' : '分享'}</span>
@@ -237,17 +254,14 @@ const QADetail: React.FC = () => {
 
       <div className="max-w-3xl mx-auto px-0 py-5 sm:px-4 sm:py-8">
         {linkedQuestion && (
-          <div
-            role="note"
-            className="mb-4 rounded-2xl border border-amber-200 bg-amber-50 px-4 py-3 text-sm text-amber-900"
-          >
+          <div role="note" className="qa-link-note">
             <span>{linkedQuestion.kind === 'merged' ? '这个问题已合并到精选问题：' : '相关的精选问题：'}</span>
             <Link to={`/qa/${linkedQuestion.id}`} className="font-medium underline underline-offset-2">
               {linkedQuestion.content}
             </Link>
           </div>
         )}
-        <article className="bg-white rounded-2xl shadow-lg overflow-hidden">
+        <article className="qa-article">
           {/* 问题区 */}
           <div className="qa-question-heading p-5 md:p-8">
             {question.is_featured && (
@@ -257,17 +271,15 @@ const QADetail: React.FC = () => {
               </div>
             )}
             <div className="mb-4 flex flex-wrap items-center gap-2">
-              <span className="rounded-full border border-cyan-300/25 bg-cyan-300/10 px-3 py-1 text-xs text-cyan-50">
-                {topic}
-              </span>
+              <span className="qa-chip">{topic}</span>
               {isAnswered ? (
-                <span className="inline-flex items-center gap-1 rounded-full border border-emerald-300/25 bg-emerald-300/10 px-3 py-1 text-xs text-emerald-100">
-                  <CheckCircle className="h-3.5 w-3.5" />
+                <span className="qa-chip is-lit">
+                  <CheckCircle className="h-4 w-4" />
                   已点亮
                 </span>
               ) : (
-                <span className="inline-flex items-center gap-1 rounded-full border border-amber-300/25 bg-amber-300/10 px-3 py-1 text-xs text-amber-100">
-                  <Sparkles className="h-3.5 w-3.5" />
+                <span className="qa-chip is-waiting">
+                  <Sparkles className="h-4 w-4" />
                   等待点亮
                 </span>
               )}
@@ -275,8 +287,12 @@ const QADetail: React.FC = () => {
             <h1 className="text-lg md:text-2xl font-bold leading-relaxed">
               {question.content}
             </h1>
-            <details className="qa-question-record mt-4">
-              <summary>来源与记录 · {question.same_question_count || 0} 人同问</summary>
+            <p className="qa-asked-line">
+              <strong>{askedCount(question)} 人问过</strong>
+              {platformText ? <span>来自 {platformText}</span> : null}
+            </p>
+            <details className="qa-question-record mt-3">
+              <summary>来源与记录</summary>
               <div className="mt-3 grid grid-cols-2 gap-3 sm:flex sm:flex-wrap sm:gap-4">
               <span className="flex items-center gap-1">
                 <User className="w-4 h-4" />
@@ -292,13 +308,12 @@ const QADetail: React.FC = () => {
               </span>
               <span className="flex items-center gap-1">
                 <Users className="w-4 h-4" />
-                {question.same_question_count || 0} 人同问
+                站内同问 {question.same_question_count || 0} 人
               </span>
               <span className="flex items-center gap-1">
                 <Zap className="w-4 h-4" />
                 {question.source_count || 1} 次来源
               </span>
-              {question.source_platforms?.length ? <span>来自 {formatQuestionPlatforms(question.source_platforms)}</span> : null}
               </div>
             </details>
             <div className="mt-5 grid grid-cols-2 gap-3 sm:flex sm:flex-wrap">
@@ -318,7 +333,7 @@ const QADetail: React.FC = () => {
               </button>
             </div>
             {sameFeedback && (
-              <p className="mt-3 text-sm text-cyan-100">{sameFeedback}</p>
+              <p className="qa-feedback" role="status">{sameFeedback}</p>
             )}
           </div>
 
@@ -326,7 +341,7 @@ const QADetail: React.FC = () => {
           {question.answer ? (
             <div className="p-5 md:p-8 border-b border-gray-100">
               <div className="flex items-center gap-3 mb-6">
-                <div className="w-10 h-10 bg-gradient-to-br from-blue-500 to-indigo-600 rounded-full flex items-center justify-center text-white font-bold">
+                <div className="qa-author-avatar">
                   马
                 </div>
                 <div>
@@ -343,12 +358,19 @@ const QADetail: React.FC = () => {
             </div>
           ) : (
             <div className="p-5 md:p-8 border-b border-gray-100">
-              <div className="rounded-2xl border border-amber-200 bg-amber-50 p-5">
-                <p className="text-sm leading-6 text-amber-800">
-                  问题等待回答中。同问人数会影响回答和视频选题的优先级。
-                </p>
+              <div className="qa-waiting-note">
+                <p>还没有回答。点「我也想问」：问的人越多，越会优先回答，也更可能做成视频。</p>
               </div>
             </div>
+          )}
+
+          {aliases.length > 0 && (
+            <section className="qa-section" aria-labelledby="qa-aliases-title">
+              <h2 id="qa-aliases-title">大家还这样问</h2>
+              <ul className="qa-alias-list">
+                {aliases.map((alias) => <li key={alias}>{alias}</li>)}
+              </ul>
+            </section>
           )}
 
           {/* 群友帮答区 */}
@@ -397,14 +419,14 @@ const QADetail: React.FC = () => {
                 ))}
               </div>
             ) : (
-              <div className="text-center py-8 bg-gray-50 rounded-xl mb-6">
-                <p className="text-gray-400 text-sm">暂无群友回答</p>
+              <div className="qa-soft-panel text-center py-8 mb-6">
+                <p className="text-gray-400 text-sm">还没有群友回答，欢迎分享你的经验</p>
               </div>
             )}
 
             {/* 提交回答表单 */}
             {isAuthenticated ? (
-              <form onSubmit={handleSubmitAnswer} className="bg-gray-50 rounded-xl p-4">
+              <form onSubmit={handleSubmitAnswer} className="qa-soft-panel p-4">
                 <p className="text-sm font-medium text-gray-700 mb-2">💬 我来回答</p>
                 <textarea
                   value={answerContent}
@@ -417,7 +439,7 @@ const QADetail: React.FC = () => {
                   <button
                     type="submit"
                     disabled={submitting || !answerContent.trim()}
-                    className="flex w-full items-center justify-center gap-2 px-4 py-2 bg-orange-500 hover:bg-orange-600 disabled:bg-gray-300 text-white rounded-lg text-sm font-medium transition sm:w-auto"
+                    className="jw-action w-full sm:w-auto"
                   >
                     {submitting ? '提交中...' : (
                       <>
@@ -429,12 +451,9 @@ const QADetail: React.FC = () => {
                 </div>
               </form>
             ) : (
-              <div className="text-center py-6 bg-gray-50 rounded-xl">
-                <p className="text-gray-500 text-sm mb-2">登录后可以参与回答</p>
-                <Link
-                  to="/login"
-                  className="inline-block px-4 py-2 bg-blue-600 hover:bg-blue-700 text-white rounded-lg text-sm font-medium transition"
-                >
+              <div className="qa-soft-panel text-center py-6">
+                <p className="text-gray-500 text-sm mb-3">登录后可以参与回答</p>
+                <Link to="/login" className="jw-action">
                   去登录
                 </Link>
               </div>
@@ -450,7 +469,7 @@ const QADetail: React.FC = () => {
                   <Link
                     key={tag}
                     to={`/qa?tag=${tag}`}
-                    className="px-3 py-1 bg-blue-50 text-blue-600 rounded-full text-sm hover:bg-blue-100 transition"
+                    className="qa-tag"
                   >
                     #{tag}
                   </Link>
@@ -460,12 +479,25 @@ const QADetail: React.FC = () => {
           )}
         </article>
 
+        {relatedQuestions.length > 0 && (
+          <section className="qa-related" aria-labelledby="qa-related-title">
+            <h2 id="qa-related-title">相关问题</h2>
+            <ul>
+              {relatedQuestions.map((item) => (
+                <li key={item.id}>
+                  <Link to={'/qa/' + item.id}>
+                    <span>{item.content}</span>
+                    <small>{normalizeQuestionTopic(item.topic)} · {askedCount(item)} 人问过{item.answer ? ' · 已有回答' : ''}</small>
+                  </Link>
+                </li>
+              ))}
+            </ul>
+          </section>
+        )}
+
         {/* 底部提示 */}
         <div className="text-center mt-8">
-          <Link
-            to="/qa"
-            className="inline-block bg-blue-600 hover:bg-blue-700 text-white font-medium py-2 px-6 rounded-lg transition"
-          >
+          <Link to="/qa" className="jw-action secondary">
             返回问题星球
           </Link>
         </div>

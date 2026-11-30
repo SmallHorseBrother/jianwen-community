@@ -5,7 +5,7 @@
 
 import { supabase } from "../lib/supabase";
 import type { Database, QuestionStatus } from "../lib/database.types";
-import { buildQuestionSearchFilter } from "./questionPlanet";
+import { buildQuestionSearchFilter, relatedIdsFromEdges } from "./questionPlanet";
 
 type Question = Database["public"]["Tables"]["questions"]["Row"];
 type QuestionUpdate = Database["public"]["Tables"]["questions"]["Update"];
@@ -213,10 +213,11 @@ export const getPublishedQuestions = async (options?: {
 			.order("source_count", { ascending: false })
 			.order("created_at", { ascending: false });
 	} else {
+		// 默认按“问过的人数”：精选题的 source_count 就是独立提问人数，站内同问次之
 		query = query
 			.order("is_featured", { ascending: false })
-			.order("same_question_count", { ascending: false })
 			.order("source_count", { ascending: false })
+			.order("same_question_count", { ascending: false })
 			.order("created_at", { ascending: false });
 	}
 
@@ -346,12 +347,13 @@ export const getQuestionStats = async (): Promise<QuestionStats> => {
 			countQuestions((query) => query.eq("status", "published")),
 			countQuestions((query) => query.eq("status", "pending")),
 			countQuestions((query) => query.not("answer", "is", null)),
-			Promise.all(
-				QUESTION_TOPICS.map(async (topic) => [
-					topic,
-					await countQuestions((query) => query.eq("topic", topic)),
-				] as const),
-			),
+			// 主题按 normalizeQuestionTopic 归类后计数，和星图、列表的口径一致（空主题归到“其他”）
+			supabase
+				.from("questions")
+				.select("topic")
+				.neq("status", "ignored")
+				.eq("is_listed", true)
+				.limit(10000),
 			supabase
 				.from("questions")
 				.select("same_question_count,source_platforms")
@@ -362,8 +364,13 @@ export const getQuestionStats = async (): Promise<QuestionStats> => {
 		]);
 
 	if (sampleResult.error) throw sampleResult.error;
+	if (topicCounts.error) throw topicCounts.error;
 
-	const byTopic = Object.fromEntries(topicCounts);
+	const byTopic: Record<string, number> = Object.fromEntries(QUESTION_TOPICS.map((topic) => [topic, 0]));
+	(topicCounts.data || []).forEach((question) => {
+		const topic = normalizeQuestionTopic(question.topic);
+		byTopic[topic] = (byTopic[topic] || 0) + 1;
+	});
 	const platforms = new Set<string>();
 	let totalSameQuestions = 0;
 
@@ -489,6 +496,49 @@ export const getQuestionSummary = async (
 
 	if (error) throw error;
 	return data;
+};
+
+const UUID_PATTERN = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
+
+export type RelatedQuestionSummary = Pick<
+	Question,
+	"id" | "content" | "topic" | "answer" | "evidence_count" | "source_count" | "same_question_count"
+>;
+
+/**
+ * 详情页“相关问题”：取语义边上的相邻题，只保留前台题，按相似度排序。
+ */
+export const getRelatedListedQuestions = async (
+	questionId: string,
+	limit = 5,
+): Promise<RelatedQuestionSummary[]> => {
+	// id 来自网址，拼进 or() 之前先确认是 UUID
+	if (!UUID_PATTERN.test(questionId)) return [];
+	const { data: edges, error: edgeError } = await supabase
+		.from("question_edges")
+		.select("question_id,related_question_id,similarity")
+		.eq("edge_type", "semantic")
+		.or(`question_id.eq.${questionId},related_question_id.eq.${questionId}`)
+		.order("similarity", { ascending: false })
+		.limit(40);
+	if (edgeError) throw edgeError;
+
+	const ids = relatedIdsFromEdges(questionId, edges || [], 20);
+	if (!ids.length) return [];
+
+	const { data, error } = await supabase
+		.from("questions")
+		.select("id,content,topic,answer,evidence_count,source_count,same_question_count")
+		.in("id", ids)
+		.eq("is_listed", true)
+		.neq("status", "ignored");
+	if (error) throw error;
+
+	const byId = new Map((data || []).map((question) => [question.id, question]));
+	return ids
+		.map((id) => byId.get(id))
+		.filter((question): question is RelatedQuestionSummary => Boolean(question))
+		.slice(0, limit);
 };
 
 /**

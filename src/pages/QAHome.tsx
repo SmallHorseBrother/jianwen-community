@@ -20,6 +20,7 @@ import {
 	type QuestionStats,
 } from "../services/questionService";
 import type { Database } from "../lib/database.types";
+import { askedCount } from "../services/questionPlanet";
 import { findSimilarQuestions, type SimilarQuestion } from "../utils/questionSimilarity";
 
 type Question = Database["public"]["Tables"]["questions"]["Row"];
@@ -29,7 +30,7 @@ const PAGE_SIZE = 24;
 const SUBMIT_RATE_KEY = "jw_question_submit_last_at";
 const STAR_CACHE_PREFIX = "jw_question_star_cache_v2";
 const STAR_MAP_LIMITS: Record<StarGranularity, { desktop: number; mobile: number }> = {
-	constellation: { desktop: 260, mobile: 160 },
+	constellation: { desktop: 260, mobile: 260 },
 	cluster: { desktop: 420, mobile: 260 },
 	raw: { desktop: 5000, mobile: 900 },
 };
@@ -446,7 +447,7 @@ const QAHome: React.FC = () => {
 	);
 
   const questionListPanel = <div className="planet-list">
-    {loading ? <p role="status" className="py-12 text-center">正在加载问题…</p> : questions.length === 0 ? <div className="py-12 text-center"><h2 className="text-2xl mb-6">没有找到匹配的问题</h2><button type="button" className="jw-action" onClick={handleClearFilters}>清空筛选</button></div> : questions.map((question) => <article className="planet-list-row" key={question.id}><div><Link to={'/qa/'+question.id} state={{planetBackground:location}}>{question.content}</Link><p>{question.topic} · {question.answer ? '已有回答' : '等待回答'} · {question.same_question_count || 0} 人同问</p></div><button type="button" onClick={() => handleSameQuestion(question)}>我也想问</button></article>)}
+    {loading ? <p role="status" className="py-12 text-center">正在加载问题…</p> : questions.length === 0 ? <div className="py-12 text-center"><h2 className="text-2xl mb-6">没有找到匹配的问题</h2><button type="button" className="jw-action" onClick={handleClearFilters}>清空筛选</button></div> : questions.map((question) => <article className="planet-list-row" key={question.id}><div><Link to={'/qa/'+question.id} state={{planetBackground:location}}>{question.content}</Link><p className="planet-list-meta">{question.topic} · {askedCount(question)} 人问过{question.answer ? <b>已有回答</b> : null}</p></div><button type="button" onClick={() => handleSameQuestion(question)}>我也想问</button></article>)}
   </div>;
 
 	return (

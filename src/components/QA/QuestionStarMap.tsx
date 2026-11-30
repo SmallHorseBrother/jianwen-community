@@ -10,6 +10,8 @@ import {
 	type QuestionEdge,
 } from "../../services/questionService";
 import { scoreBetweenQuestions } from "../../utils/questionSimilarity";
+import { askedCount, buildTopicAnchors } from "../../services/questionPlanet";
+import "./questionPlanet.css";
 
 type Question = Database["public"]["Tables"]["questions"]["Row"];
 type GranularityMode = "constellation" | "cluster" | "raw";
@@ -20,7 +22,6 @@ const MAX_RENDERED_QUESTIONS_BY_MODE: Record<GranularityMode, number> = {
 	raw: 5000,
 };
 
-const topicColors: Record<string, number> = Object.fromEntries(QUESTION_TOPICS.map((topic) => [topic, 0xf4f1e8]));
 const cosmicPalette = [0xa2acb6, 0xc7c8bf, 0xf4f1e8];
 
 const topicCenters: Record<string, THREE.Vector3> = {
@@ -244,8 +245,13 @@ const buildQuestionGroups = (
 		.slice(0, mode === "constellation" ? 520 : 1400);
 };
 
-const colorForNode = (_baseColor: number, seed: number, importance: number, question: Question) =>
-  new THREE.Color(question.answer ? 0xf4f1e8 : 0xa2acb6).multiplyScalar(0.72 + jitter(seed, 9) * 0.2 + Math.min(0.12, importance / 120));
+// 问的人越多，星星越亮越暖；已回答的带一点橙色。
+const colorForNode = (seed: number, asked: number, answered: boolean) => {
+	const warmth = Math.min(1, Math.log2(asked + 1) / 6);
+	const color = new THREE.Color(0xb9c0c7).lerp(new THREE.Color(0xfff4e2), warmth);
+	if (answered) color.lerp(new THREE.Color(0xffb498), 0.4);
+	return color.multiplyScalar(0.9 + jitter(seed, 9) * 0.1);
+};
 
 const createGlowTexture = () => {
 	const canvas = document.createElement("canvas");
@@ -294,7 +300,7 @@ const buildNodes = (
 		const theta = jitter(seed, 2) * Math.PI * 2;
 		const phi = Math.acos(2 * jitter(seed, 3) - 1);
 		const importance = nodeImportanceFor(members);
-		const baseColor = topicColors[topic] || topicColors["其他"];
+		const asked = members.reduce((sum, item) => sum + askedCount(item), 0);
 		const horizontalScale = 1.1 + Math.min(1.55, dominantTopicSpread * 3.5);
 		const verticalScale = 0.92 + Math.min(0.26, dominantTopicSpread * 0.75);
 		const nebulaBandOffset = (jitter(seed, 14) - 0.5) * Math.min(310, dominantTopicSpread * 540);
@@ -303,7 +309,7 @@ const buildNodes = (
 			adjustedCenter.y + radius * Math.sin(phi) * Math.sin(theta) * verticalScale,
 			adjustedCenter.z + radius * Math.cos(phi),
 		);
-		const size = Math.min(8.4, Math.max(1.15, 1.05 + Math.log2(importance + 1) * 0.9));
+		const size = Math.min(9.2, 2 + Math.log2(asked + 1) * 1.2);
 		return {
 			question,
 			members,
@@ -315,7 +321,7 @@ const buildNodes = (
 			position,
 			size,
 			importance,
-			color: colorForNode(baseColor, seed, importance, question),
+			color: colorForNode(seed, asked, members.some((item) => Boolean(item.answer))),
 		};
 	});
 };
@@ -504,14 +510,12 @@ const QuestionStarMap: React.FC<QuestionStarMapProps> = ({
 	selectedTag = null,
 	topicCounts,
 	onClearFilters,
-	stats = [],
 	askPanel,
 	listPanel,
 	viewMode = "cosmos",
 	onViewModeChange,
 	granularity = "constellation",
 	onGranularityChange,
-	totalLoadedStars,
 }) => {
   const location = useLocation();
   const sceneApiRef = useRef<{ focus: (id: string) => void; reset: () => void; zoom: (delta: number) => void } | null>(null);
@@ -548,6 +552,20 @@ const QuestionStarMap: React.FC<QuestionStarMapProps> = ({
 		() => buildRelatedQuestions(activeQuestion, nodes, semanticEdges),
 		[activeQuestion, nodes, semanticEdges],
 	);
+	const topicAnchors = useMemo(
+		() => buildTopicAnchors(nodes.map((node) => ({
+			topic: node.topic,
+			x: node.position.x,
+			y: node.position.y,
+			z: node.position.z,
+			count: node.clusterSize,
+		}))),
+		[nodes],
+	);
+	const labelRefs = useRef<Array<HTMLButtonElement | null>>([]);
+	const totalTopicCount = topicCounts
+		? Object.values(topicCounts).reduce((sum, count) => sum + Number(count || 0), 0)
+		: 0;
 
 	useEffect(() => {
 		if (selected && nodes.some((node) => node.question.id === selected.id)) return;
@@ -714,8 +732,8 @@ const QuestionStarMap: React.FC<QuestionStarMapProps> = ({
 				void main() {
 					vec2 uv = gl_PointCoord - vec2(0.5);
 					float dist = length(uv);
-					float core = smoothstep(0.2, 0.0, dist);
-					float halo = smoothstep(0.5, 0.02, dist) * 0.42;
+					float core = smoothstep(0.24, 0.0, dist);
+					float halo = smoothstep(0.5, 0.02, dist) * 0.46;
 					float sparkle = smoothstep(0.075, 0.0, abs(uv.x)) * smoothstep(0.48, 0.0, abs(uv.y)) * 0.24;
 					vec3 color = mix(vColor, vec3(1.0), core * 0.62);
 					float alpha = max(core, halo) + sparkle;
@@ -886,7 +904,7 @@ const QuestionStarMap: React.FC<QuestionStarMapProps> = ({
 				size: 1.15,
 				vertexColors: true,
 				transparent: true,
-				opacity: 0.18,
+				opacity: 0.12,
 				blending: THREE.AdditiveBlending,
 				depthWrite: false,
 			}),
@@ -1030,6 +1048,7 @@ const QuestionStarMap: React.FC<QuestionStarMapProps> = ({
 
 		const handleResize = () => {
 			if (!mount.clientWidth || !mount.clientHeight) return;
+			labelSizes = null;
 			camera.aspect = mount.clientWidth / mount.clientHeight;
 			camera.updateProjectionMatrix();
 			renderer.setSize(mount.clientWidth, mount.clientHeight);
@@ -1044,6 +1063,45 @@ const QuestionStarMap: React.FC<QuestionStarMapProps> = ({
     const resizeObserver = new ResizeObserver(handleResize); resizeObserver.observe(mount);
     renderer.domElement.addEventListener("pointercancel", handlePointerUp);
 
+		const projected = new THREE.Vector3();
+		// 星区标签是 HTML 按钮，每帧把主题中心投影到屏幕上
+		// 星区按题数从多到少排好，重叠时只留题多的那个。
+		// 标签尺寸只量一次（窗口变化时重量），位置和显隐没变就不写 DOM。
+		let labelSizes: Array<{ w: number; h: number } | null> | null = null;
+		const labelState: Array<{ x: number; y: number; show: boolean } | undefined> = [];
+		const placeTopicLabels = () => {
+			if (!topicAnchors.length) return;
+			const width = mount.clientWidth;
+			const height = mount.clientHeight;
+			if (!labelSizes) {
+				labelSizes = labelRefs.current.map((label) => label && label.offsetWidth
+					? { w: label.offsetWidth, h: label.offsetHeight }
+					: null);
+			}
+			const sizes = labelSizes;
+			const placed: Array<{ x: number; y: number; w: number; h: number }> = [];
+			topicAnchors.forEach((anchor, index) => {
+				const label = labelRefs.current[index];
+				const size = sizes[index];
+				if (!label || !size) return;
+				projected.set(anchor.x, anchor.y, anchor.z).applyMatrix4(group.matrixWorld).project(camera);
+				const x = Math.round(((projected.x + 1) / 2) * width);
+				const y = Math.round(((1 - projected.y) / 2) * height);
+				const onScreen = projected.z < 1 && Math.abs(projected.x) < 1.05 && Math.abs(projected.y) < 1.05;
+				const overlaps = placed.some((box) =>
+					Math.abs(box.x - x) < (box.w + size.w) / 2 + 6 && Math.abs(box.y - y) < (box.h + size.h) / 2 + 4);
+				const show = onScreen && !overlaps;
+				if (show) placed.push({ x, y, ...size });
+				const last = labelState[index];
+				if (last && last.x === x && last.y === y && last.show === show) return;
+				labelState[index] = { x, y, show };
+				// 隐藏的标签用 visibility，键盘和读屏也跳过它
+				label.style.opacity = show ? "" : "0";
+				label.style.visibility = show ? "" : "hidden";
+				label.style.transform = `translate3d(${x}px, ${y}px, 0) translate(-50%, -50%)`;
+			});
+		};
+
 		const animate = () => {
       const ease = reducedMotion ? 1 : 0.1;
       group.rotation.y += (targetRotationY-group.rotation.y)*ease;
@@ -1054,6 +1112,7 @@ const QuestionStarMap: React.FC<QuestionStarMapProps> = ({
       cameraStateRef.current = { rotationX: targetRotationX, rotationY: targetRotationY, panX: targetPanX, panY: targetPanY, cameraZ: targetCameraZ };
       mount.dataset.camera = [group.rotation.x,group.rotation.y,group.position.x,group.position.y,camera.position.z].map((value) => value.toFixed(2)).join(',');
 			renderer.render(scene, camera);
+			placeTopicLabels();
 			frameRef.current = requestAnimationFrame(animate);
 		};
 		animate();
@@ -1084,25 +1143,31 @@ const QuestionStarMap: React.FC<QuestionStarMapProps> = ({
 			renderer.dispose();
 			mount.replaceChildren();
 		};
-	}, [nodes, edges, granularity]);
+	}, [nodes, edges, granularity, topicAnchors]);
 
   return <section className={isFullscreen ? 'planet-page planet-fullscreen' : 'planet-page'}>
     <header className="page-heading planet-heading"><h1>问题星球</h1><div className="planet-heading-actions"><div className="planet-switch" aria-label="浏览方式"><button type="button" aria-pressed={viewMode === 'cosmos'} onClick={() => onViewModeChange?.('cosmos')}><Sparkles size={22} />星图</button><button type="button" aria-pressed={viewMode === 'list'} onClick={() => onViewModeChange?.('list')}><Layers3 size={22} />列表</button></div><button type="button" className="jw-action" onClick={() => setIsAskOpen(true)}><Plus />提问</button></div></header>
-    <div className="planet-search-row"><label className="planet-search"><Search aria-hidden="true" /><input aria-label="搜索问题" value={searchQuery} onChange={(event) => onSearchQueryChange(event.target.value)} placeholder="搜索你正在想的问题" />{searchQuery && <button type="button" aria-label="清空搜索" onClick={() => onSearchQueryChange('')}><X size={20} /></button>}</label><select aria-label="问题分类" value={selectedTopic || ''} onChange={(event) => onTopicSelect(event.target.value || null)}><option value="">全部</option>{QUESTION_TOPICS.map((topic) => <option key={topic} value={topic}>{topic}{topicCounts?.[topic] ? ' · '+topicCounts[topic] : ''}</option>)}</select></div>
+    <div className="planet-search-row"><label className="planet-search"><Search aria-hidden="true" /><input aria-label="搜索问题" value={searchQuery} onChange={(event) => onSearchQueryChange(event.target.value)} placeholder="搜索你正在想的问题" />{searchQuery && <button type="button" aria-label="清空搜索" onClick={() => onSearchQueryChange('')}><X size={20} /></button>}</label></div>
+    <div className="planet-topics" role="group" aria-label="问题分类">
+      <button type="button" aria-pressed={!selectedTopic} onClick={() => onTopicSelect(null)}>全部{totalTopicCount ? <span>{totalTopicCount}</span> : null}</button>
+      {QUESTION_TOPICS.filter((topic) => !topicCounts || topicCounts[topic] || selectedTopic === topic).map((topic) => <button type="button" key={topic} aria-pressed={selectedTopic === topic} onClick={() => onTopicSelect(selectedTopic === topic ? null : topic)}>{topic}{topicCounts?.[topic] ? <span>{topicCounts[topic]}</span> : null}</button>)}
+    </div>
     <div className="planet-workspace" data-selected-question={focusedQuestionId || undefined} style={viewMode === 'list' ? {display:'none'} : undefined}>
       <img className="planet-background" src="/images/question-cosmos-nebula.png" alt="" />
       <div ref={mountRef} className="planet-mount" />
+      {topicAnchors.length > 1 && !renderError && <div className="planet-topic-labels">{topicAnchors.map((anchor, index) => <button type="button" key={anchor.topic} ref={(element) => { labelRefs.current[index] = element; }} className="planet-topic-label" aria-label={`只看${anchor.topic}（${anchor.count} 个问题）`} onClick={() => onTopicSelect(anchor.topic)}>{anchor.topic}<span>{anchor.count}</span></button>)}</div>}
       {!isDetailOpen && <div className="planet-intro"><h2>从一个问题，<br />探索更多可能。</h2><p>拖动探索 · 点击星星查看问题</p></div>}
       {hovered && !isDetailOpen && <div className="planet-hover">{hovered.content.slice(0,55)}</div>}
       {loading && !nodes.length ? <p role="status" className="planet-status">正在加载星图…</p> : renderError ? <div className="planet-status">当前设备无法显示 3D 星图<button type="button" onClick={() => onViewModeChange?.('list')}>使用问题列表</button></div> : !nodes.length && <div className="planet-status">没有找到匹配的问题<button type="button" onClick={onClearFilters}>清空筛选</button></div>}
       {isDetailOpen && activeQuestion && <aside className="planet-preview" aria-label="选中的问题">
-        <div className="planet-preview-top"><span>{activeNode?.topic || activeQuestion.topic} · {activeQuestion.answer ? '已有回答' : '等待回答'}</span><button type="button" aria-label="关闭问题预览" onClick={() => {setIsDetailOpen(false);setShowRelated(false);}}><X size={22} /></button></div>
+        <div className="planet-preview-top"><span>{activeNode?.topic || activeQuestion.topic} · {askedCount(activeQuestion)} 人问过{activeQuestion.answer ? ' · 已有回答' : ''}</span><button type="button" aria-label="关闭问题预览" onClick={() => {setIsDetailOpen(false);setShowRelated(false);}}><X size={22} /></button></div>
         <h2>{activeQuestion.content}</h2>
+        {activeQuestion.aliases?.length ? <p className="planet-preview-alias">也有人问：{activeQuestion.aliases[0]}</p> : null}
         <div className="planet-preview-actions"><Link to={'/qa/'+activeQuestion.id} state={{planetBackground:location}} className="preview-read">查看问题 <ArrowUpRight size={20} /></Link><button type="button" className="preview-follow" onClick={() => onSameQuestion(activeQuestion)}><Plus size={18} />我也想问</button></div>
         <button type="button" className="related-toggle" aria-expanded={showRelated} onClick={() => setShowRelated(!showRelated)}>关联问题 · {relatedQuestions.length}<ChevronDown size={20} /></button>
         {showRelated && <div className="planet-related">{relatedQuestions.length ? relatedQuestions.map((item) => <button type="button" key={item.question.id} onClick={() => selectQuestion(item.question)}>{item.question.content}</button>) : <p>暂未发现关联问题</p>}</div>}
       </aside>}
-      <div className="planet-bottom"><span>{nodes.length} 颗星 · {stats.find((item) => item.label === '收录问题')?.value || totalLoadedStars || questions.length} 个问题{selectedTag ? ' · #'+selectedTag : ''}</span><div className="planet-controls"><button type="button" aria-label="缩小星图" onClick={() => sceneApiRef.current?.zoom(70)}><Minus size={20} /></button><span>{zoomLabel}</span><button type="button" aria-label="放大星图" onClick={() => sceneApiRef.current?.zoom(-70)}><Plus size={20} /></button><button type="button" aria-label="重置视角" onClick={() => {sceneApiRef.current?.reset();setIsDetailOpen(false);}}><RotateCcw size={20} /></button><button type="button" aria-label="平移模式" aria-pressed={interactionMode === 'pan'} onClick={() => setInteractionMode(interactionMode === 'pan' ? 'rotate':'pan')}><Move size={20} /></button><button type="button" aria-label={isFullscreen ? '退出全屏' : '全屏探索'} aria-pressed={isFullscreen} onClick={() => setIsFullscreen(!isFullscreen)}>{isFullscreen ? <X size={20} /> : <Expand size={20} />}</button><button type="button" aria-label="星图设置与帮助" aria-expanded={showHelp} onClick={() => setShowHelp(!showHelp)}><HelpCircle size={20} /></button></div></div>
+      <div className="planet-bottom"><span>{questions.length} 个问题{topicAnchors.length > 1 ? ' · '+topicAnchors.length+' 个星区' : ''}{selectedTag ? ' · #'+selectedTag : ''}</span><div className="planet-controls"><button type="button" aria-label="缩小星图" onClick={() => sceneApiRef.current?.zoom(70)}><Minus size={20} /></button><span>{zoomLabel}</span><button type="button" aria-label="放大星图" onClick={() => sceneApiRef.current?.zoom(-70)}><Plus size={20} /></button><button type="button" aria-label="重置视角" onClick={() => {sceneApiRef.current?.reset();setIsDetailOpen(false);}}><RotateCcw size={20} /></button><button type="button" aria-label="平移模式" aria-pressed={interactionMode === 'pan'} onClick={() => setInteractionMode(interactionMode === 'pan' ? 'rotate':'pan')}><Move size={20} /></button><button type="button" aria-label={isFullscreen ? '退出全屏' : '全屏探索'} aria-pressed={isFullscreen} onClick={() => setIsFullscreen(!isFullscreen)}>{isFullscreen ? <X size={20} /> : <Expand size={20} />}</button><button type="button" aria-label="星图设置与帮助" aria-expanded={showHelp} onClick={() => setShowHelp(!showHelp)}><HelpCircle size={20} /></button></div></div>
       {showHelp && <div className="planet-help"><p>拖动旋转星图，滚轮或加减按钮缩放。开启平移后，拖动移动视角。</p><p>点击星星查看问题。阅读后关闭窗口，继续从当前位置探索。</p><label>星图密度<select aria-label="星图密度" value={granularity} onChange={(event) => onGranularityChange?.(event.target.value as GranularityMode)}>{granularityOptions.map((option) => <option key={option.mode} value={option.mode}>{option.label}</option>)}</select></label></div>}
     </div>
     {viewMode === 'list' && <div className="planet-list-container">{listPanel}</div>}
