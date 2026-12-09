@@ -14,7 +14,7 @@ export interface MiracleEvent {
 }
 
 export const MIRACLES_SOURCE = 'https://github.com/tzhu40816-ai/ai-miriacles';
-export const MIRACLES_REVISION = '72812dc779446b1deb9a86ece811862b4f69661a';
+export const MIRACLES_REVISION = '435a3c2a07ab1ab2e2df8e95c1f8ebcae2385029';
 export const MIRACLES_DATA_URL = '/data/ai-miracles/events.json';
 
 export const miracleDomains: Record<string, Record<MiracleLanguage, string>> = {
