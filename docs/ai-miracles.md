@@ -5,7 +5,7 @@
 ## 来源与许可
 
 - 上游项目：https://github.com/tzhu40816-ai/ai-miriacles
-- 本次快照：`af46ad3a1ddcf74baaab277929e47a93f7de28ff`，287 条、13 个分类（含其他）。
+- 本次快照：`335fa6a3d3ae753adbc82313c58a81db8ac0006d`，289 条、13 个分类（含其他）。
 - `public/data/ai-miracles/events.json` 原样保留上游数据，随社区网站静态部署。
 - `public/data/ai-miracles/source.json` 记录版本、导入时间和适配说明。
 - 上游代码 MIT、数据 CC BY 4.0，原始许可保存在同目录 `LICENSE.txt`。
